@@ -198,41 +198,44 @@ def main():
     # Patch deployed bytecode (runtime code)
     deployed = bytearray.fromhex(data["deployedBytecode"]["object"][2:])
     print("Patching deployed bytecode...", file=sys.stderr)
-    patched_deployed = patch_bytecode(deployed)
+    patched = patch_bytecode(deployed)
 
-    # Patch init bytecode (creation code) — it contains the deployed code as a suffix
-    init = bytearray.fromhex(data["bytecode"]["object"][2:])
-    # The init code copies the deployed code. Find where deployed code starts in init.
-    deployed_hex = deployed.hex()
-    init_hex = init.hex()
-    deploy_start = init_hex.index(deployed_hex) // 2
-    print(f"\nDeployed code starts at offset 0x{deploy_start:04x} in init code", file=sys.stderr)
+    # Build a minimal init code wrapper that just returns the patched runtime.
+    # The original init code has constructor logic with its own jump tables that
+    # break when the embedded deployed code changes size. Instead, we deploy the
+    # patched runtime directly and initialize storage via a separate call.
+    #
+    # Init code: CODECOPY(0, prefix_len, runtime_len) then RETURN(0, runtime_len)
+    #
+    #   PUSH2 <len>     61 XX XX     ;; runtime length
+    #   PUSH1 <off>     60 0e        ;; offset = 14 (prefix length)
+    #   PUSH1 0x00      60 00        ;; destOffset = 0
+    #   CODECOPY         39
+    #   PUSH2 <len>     61 XX XX     ;; runtime length (for RETURN)
+    #   PUSH1 0x00      60 00        ;; offset = 0
+    #   RETURN           f3
+    #   Total: 14 bytes
 
-    # Replace the deployed portion within init code
-    patched_init = bytearray(init[:deploy_start])
-    patched_init.extend(patched_deployed)
-    # The init code has a CODECOPY length that may need updating
-    size_delta = len(patched_deployed) - len(deployed)
-    if size_delta != 0:
-        print(f"Size changed by {size_delta} bytes — init code CODECOPY size needs fixing",
-              file=sys.stderr)
-        # Find CODECOPY size in init code (typically a PUSH2 near the start)
-        # Look for the deployed code length as a PUSH2 value
-        orig_len = len(deployed)
-        for i in range(len(init[:deploy_start]) - 2):
-            if init[i] == 0x61:  # PUSH2
-                val = (init[i+1] << 8) | init[i+2]
-                if val == orig_len:
-                    new_len = len(patched_deployed)
-                    patched_init[i+1] = (new_len >> 8) & 0xFF
-                    patched_init[i+2] = new_len & 0xFF
-                    print(f"  Fixed CODECOPY size at init offset 0x{i:04x}: {orig_len} → {new_len}",
-                          file=sys.stderr)
-                    break
+    size = len(patched)
+    prefix_len = 14
+    init_code = bytearray([
+        0x61, (size >> 8) & 0xFF, size & 0xFF,   # PUSH2 runtime_len
+        0x60, prefix_len,                          # PUSH1 offset
+        0x60, 0x00,                                # PUSH1 0 (destOffset)
+        0x39,                                      # CODECOPY
+        0x61, (size >> 8) & 0xFF, size & 0xFF,    # PUSH2 runtime_len
+        0x60, 0x00,                                # PUSH1 0
+        0xF3,                                      # RETURN
+    ])
+    assert len(init_code) == prefix_len
 
-    # Output the patched init code (for deployment)
-    print(f"\nPatched init code: {len(patched_init)} bytes", file=sys.stderr)
-    sys.stdout.write("0x" + patched_init.hex())
+    init_code.extend(patched)
+
+    print(f"\nMinimal init code: {prefix_len} prefix + {size} runtime = {len(init_code)} bytes",
+          file=sys.stderr)
+    print(f"\nNOTE: This init code does NOT run the constructor. After deployment,", file=sys.stderr)
+    print(f"call initialize(groupPublicKey, signer) to set up the account.", file=sys.stderr)
+    sys.stdout.write("0x" + init_code.hex())
 
 
 if __name__ == "__main__":

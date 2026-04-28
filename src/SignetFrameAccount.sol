@@ -43,8 +43,12 @@ contract SignetFrameAccount {
     /// @notice The 33-byte compressed secp256k1 group public key.
     bytes public groupPublicKey;
 
+    /// @notice Whether initialize() has been called.
+    bool public initialized;
+
     error OnlySelf();
     error InvalidSignature();
+    error AlreadyInitialized();
 
     modifier onlySelf() {
         if (msg.sender != address(this)) revert OnlySelf();
@@ -54,6 +58,16 @@ contract SignetFrameAccount {
     constructor(bytes memory _groupPublicKey, address _signer) {
         groupPublicKey = _groupPublicKey;
         signer = _signer;
+        initialized = true;
+    }
+
+    /// @notice Post-deployment initializer (used when deploying patched bytecode
+    ///         without the constructor). Can only be called once.
+    function initialize(bytes calldata _groupPublicKey, address _signer) external {
+        if (initialized) revert AlreadyInitialized();
+        groupPublicKey = _groupPublicKey;
+        signer = _signer;
+        initialized = true;
     }
 
     /// @notice VERIFY handler: verify FROST signature and approve as both sender and payer.

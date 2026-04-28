@@ -4,3 +4,16 @@ FACTORY=0xDd2ce0290596Ebd1897FB58cfF8eF4012C87E4F6 \
     --rpc-url $ALCHEMY_API \
     --broadcast \
     --private-key $PRIVATE_KEY
+
+ARGS=$(cast abi-encode "constructor(bytes,address)" \
+    0x03d767f7b8ea5428dd5e433645548bc97a566c0f5b4d7dfa1d31a7486f0931737b \
+    0xac33da48f67eea3fd32ad9db51e8ca1adc0f8439)
+
+  # Concat init code + args (strip 0x from args)
+echo "$(cat /tmp/patched_init.hex)${ARGS#0x}" > /tmp/deploy_bytecode.hex
+
+# Deploy
+cast send \
+    --rpc-url https://demo.eip-8141.ethrex.xyz/rpc \
+    --private-key $DEPLOY_PK \
+    --create "$(cat /tmp/deploy_bytecode.hex)"
