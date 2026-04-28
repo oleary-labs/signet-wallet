@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.24;
+pragma solidity >=0.8.24;
 
 /// @title FROSTVerifier
 /// @notice Verifies FROST threshold Schnorr signatures (RFC 9591) on secp256k1 using ecrecover.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.24;
+pragma solidity >=0.8.24;
 
 /// @title PackedUserOperation
 /// @notice ERC-4337 v0.7 packed user operation struct.
