@@ -106,10 +106,13 @@ def patch_bytecode(code: bytearray) -> bytearray:
     # Collect all patches as (offset, old_len, new_bytes)
     patches = []
 
-    # TXPARAM: replace 1 byte with 3 bytes (PUSH1 0x08, TXPARAM)
-    patches.append((txparam_offset, 1, bytes([PUSH1, 0x08, TXPARAM])))
+    # TXPARAM: replace 1 byte with 4 bytes (PUSH1 0x08, PUSH0, TXPARAM)
+    # TXPARAM takes 2 inputs: (paramId, index) — index=0 for frame txs
+    patches.append((txparam_offset, 1, bytes([PUSH1, 0x08, PUSH0, TXPARAM])))
 
     # APPROVE: replace 3 bytes with 5 bytes (PUSH1 scope, PUSH0, PUSH0, APPROVE)
+    # verbatim_3i_0o(0xAA, offset, length, scope) — stack: [scope, length=0, offset=0(top)]
+    # APPROVE pops offset(top), length, scope(bottom) → approve(0, 0, scope)
     for offset, scope in sorted(approve_patches):
         patches.append((offset, 3, bytes([PUSH1, scope, PUSH0, PUSH0, APPROVE])))
 
