@@ -1,6 +1,15 @@
-FACTORY=0xDd2ce0290596Ebd1897FB58cfF8eF4012C87E4F6 \
+Ethereum mainnet (chain 1)
+  SignetAccountFactory  0x852F23293D6Fb39FBec73C28e761E42E887CF52b
+    commit 497d6be, CREATE2 salt 0, Etherscan-verified
+    deploy tx 0x0058a2c8571cb307bfad817830418fc3235d39ec03fb6fa5160cc3fcfb22b235
+  EntryPoint v0.7       0x0000000071727De22E5E9d8BAf0edAc6f37da032
+
+Superseded: 0xDd2ce0290596Ebd1897FB58cfF8eF4012C87E4F6 (pre-497d6be bytecode;
+takes an unchecked signer on rotation and accepts off-curve keys — do not use).
+
+FACTORY=0x852F23293D6Fb39FBec73C28e761E42E887CF52b \
   GROUP_PUBLIC_KEY=0x03ba81688507e7e2e2f29c90aebe66cc05aef00ad25fb79a8f2989fa7aab81ba8f \
   forge script script/CreateSignetAccount.s.sol \
     --rpc-url $ALCHEMY_API \
     --broadcast \
-    --private-key $PRIVATE_KEY
+    --account signet-deployer
