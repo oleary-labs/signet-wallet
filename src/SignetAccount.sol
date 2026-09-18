@@ -3,6 +3,7 @@ pragma solidity 0.8.24;
 
 import {IAccount, PackedUserOperation} from "./interfaces/IAccount.sol";
 import {FROSTVerifier} from "./FROSTVerifier.sol";
+import {Secp256k1} from "./Secp256k1.sol";
 
 /// @title SignetAccount
 /// @notice ERC-4337 smart account that validates operations using FROST threshold Schnorr
@@ -29,6 +30,9 @@ contract SignetAccount is IAccount {
     /// Required for RFC 9591 challenge computation.
     bytes public groupPublicKey;
 
+    /// @notice Emitted at construction and on every rotation.
+    event SignerSet(address indexed signer, bytes groupPublicKey);
+
     error OnlyEntryPoint();
     error OnlySelf();
 
@@ -42,10 +46,11 @@ contract SignetAccount is IAccount {
         _;
     }
 
-    constructor(address _entryPoint, bytes memory _groupPublicKey, address _signer) {
+    /// @dev The signer is always derived from the key, never supplied, so the two
+    ///      cannot disagree (a mismatch would make every signature fail).
+    constructor(address _entryPoint, bytes memory _groupPublicKey) {
         entryPoint = _entryPoint;
-        groupPublicKey = _groupPublicKey;
-        signer = _signer;
+        _setSigner(_groupPublicKey);
     }
 
     /// @inheritdoc IAccount
@@ -68,10 +73,20 @@ contract SignetAccount is IAccount {
         }
     }
 
-    /// @notice Rotate the signer. Only callable by the account itself (via execute).
-    function rotateSigner(bytes memory newGroupPublicKey, address newSigner) external onlySelf {
-        groupPublicKey = newGroupPublicKey;
-        signer = newSigner;
+    /// @notice Rotate to a new FROST group key. Only callable by the account itself
+    ///         (via execute), so the current key must authorize it. Reverts unless
+    ///         the new key is a valid compressed secp256k1 point.
+    /// @dev The account address does not change: SignetAccountFactory.getAddress
+    ///      for the new key will NOT return this account.
+    function rotateSigner(bytes calldata newGroupPublicKey) external onlySelf {
+        _setSigner(newGroupPublicKey);
+    }
+
+    function _setSigner(bytes memory key) internal {
+        address derived = Secp256k1.signerAddress(key);
+        groupPublicKey = key;
+        signer = derived;
+        emit SignerSet(derived, key);
     }
 
     /// @dev Validate the FROST Schnorr signature in the user operation.

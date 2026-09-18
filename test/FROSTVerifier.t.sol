@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import "forge-std/Test.sol";
 import {FROSTVerifier} from "../src/FROSTVerifier.sol";
 import {SignetAccount} from "../src/SignetAccount.sol";
+import {Secp256k1} from "../src/Secp256k1.sol";
 import {PackedUserOperation} from "../src/interfaces/IAccount.sol";
 
 /// @dev Wrapper to expose the library function for testing.
@@ -103,7 +104,7 @@ contract SignetAccountFROSTTest is Test {
 
     function setUp() public {
         entryPoint = makeAddr("entryPoint");
-        account = new SignetAccount(entryPoint, GROUP_PUB_KEY, SIGNER);
+        account = new SignetAccount(entryPoint, GROUP_PUB_KEY);
         vm.deal(address(account), 1 ether);
     }
 
@@ -151,17 +152,79 @@ contract SignetAccountFROSTTest is Test {
         assertEq(target.balance, 0.1 ether);
     }
 
-    function testRotateSigner() public {
-        address newSigner = makeAddr("newSigner");
-        bytes memory newKey = hex"02deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbe01";
+    function testConstructorDerivesSigner() public view {
+        assertEq(account.signer(), SIGNER);
+        assertEq(account.groupPublicKey(), GROUP_PUB_KEY);
+    }
 
-        vm.prank(entryPoint);
-        account.execute(
-            address(account),
-            0,
-            abi.encodeCall(SignetAccount.rotateSigner, (newKey, newSigner))
+    function testConstructorRejectsInvalidKey() public {
+        vm.expectRevert(Secp256k1.InvalidPublicKey.selector);
+        new SignetAccount(entryPoint, hex"02deadbeef");
+    }
+
+    // Rotation target: the Go-generated vector in test/testdata (0x03 prefix, so
+    // together with GROUP_PUB_KEY both y-parity branches are exercised).
+    function _newVector() internal view returns (bytes memory key, address signer, bytes32 msgHash, bytes memory sig) {
+        string memory json = vm.readFile("test/testdata/frost_vector.json");
+        key = vm.parseJsonBytes(json, ".groupPubKey");
+        signer = vm.parseJsonAddress(json, ".signer");
+        msgHash = vm.parseJsonBytes32(json, ".msgHash");
+        sig = abi.encodePacked(
+            vm.parseJsonBytes32(json, ".sigRx"),
+            vm.parseJsonBytes32(json, ".sigZ"),
+            uint8(vm.parseJsonUint(json, ".sigV"))
         );
-        assertEq(account.signer(), newSigner);
+    }
+
+    function _rotate(bytes memory newKey) internal {
+        vm.prank(entryPoint);
+        account.execute(address(account), 0, abi.encodeCall(SignetAccount.rotateSigner, (newKey)));
+    }
+
+    function testRotateSigner() public {
+        (bytes memory newKey, address newSigner, bytes32 newMsg, bytes memory newSig) = _newVector();
+
+        vm.expectEmit(true, false, false, true, address(account));
+        emit SignetAccount.SignerSet(newSigner, newKey);
+        _rotate(newKey);
+
+        assertEq(account.signer(), newSigner, "signer derived from new key");
+        assertEq(account.groupPublicKey(), newKey);
+
+        // New group's signature is accepted...
+        PackedUserOperation memory userOp = _dummyUserOp();
+        userOp.signature = newSig;
+        vm.prank(entryPoint);
+        assertEq(account.validateUserOp(userOp, newMsg, 0), 0);
+
+        // ...and the old group's is not.
+        userOp.signature = abi.encodePacked(SIG_RX, SIG_Z, SIG_V);
+        vm.prank(entryPoint);
+        assertEq(account.validateUserOp(userOp, MSG_HASH, 0), 1);
+    }
+
+    function testRotateSigner_rejectsInvalidKey() public {
+        bytes[4] memory bad = [
+            bytes(hex"02deadbeef"),                                                         // wrong length
+            hex"043f7604a1c4b0d0d27fa514d44e641e13ccb8f24598e4e702e502026a9ea5c92e",      // bad prefix
+            hex"020000000000000000000000000000000000000000000000000000000000000005",      // x not on curve
+            hex"02fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"       // x == P
+        ];
+        for (uint256 i = 0; i < bad.length; i++) {
+            vm.prank(entryPoint);
+            vm.expectRevert(Secp256k1.InvalidPublicKey.selector);
+            account.execute(address(account), 0, abi.encodeCall(SignetAccount.rotateSigner, (bad[i])));
+        }
+        assertEq(account.signer(), SIGNER, "signer unchanged");
+    }
+
+    function testRotateSigner_onlySelf() public {
+        (bytes memory newKey,,,) = _newVector();
+        vm.expectRevert(SignetAccount.OnlySelf.selector);
+        account.rotateSigner(newKey);
+        vm.prank(entryPoint);
+        vm.expectRevert(SignetAccount.OnlySelf.selector);
+        account.rotateSigner(newKey);
     }
 
     function _dummyUserOp() internal view returns (PackedUserOperation memory) {

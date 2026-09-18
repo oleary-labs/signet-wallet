@@ -28,7 +28,9 @@ The FROST ciphersuite is `FROST-secp256k1-SHA256-v1` per RFC 9591 — challenge 
 src/
   FROSTVerifier.sol          — FROST Schnorr verifier library (ecrecover-based)
   FROSTValidator.sol         — ERC-7579 validator module wrapping FROSTVerifier
-  SignetAccount.sol          — minimal ERC-4337 account (reference implementation)
+  SignetAccount.sol          — minimal ERC-4337 account; signer derived from the group key
+  SignetAccountFactory.sol   — CREATE2 factory for SignetAccount
+  Secp256k1.sol              — compressed-key validation and signer derivation
   interfaces/
     IAccount.sol             — PackedUserOperation, IAccount (ERC-4337 v0.7)
     IERC7579Modules.sol      — IModule, IValidator, module type constants
